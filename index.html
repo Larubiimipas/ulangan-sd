@@ -106,6 +106,15 @@ label.lbl{display:block;font-weight:800;margin:14px 0 6px}
 .mapel p{margin:2px 0 8px;color:var(--abu);font-size:14px}
 .chip{display:inline-block;font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;background:#eef3f7;color:var(--tinta);margin:0 4px 4px 0}
 .chip-buka{background:#dff0e5;color:#1f6b3a}
+.kartu-soal{background:#fff;border-radius:var(--r);padding:12px 14px;margin-bottom:10px}
+.ks-atas{display:flex;align-items:center;gap:8px}.ks-atas b{font:800 18px var(--fd);color:var(--merah)}
+.ks-ubah{width:auto;margin:0 0 0 auto;padding:6px 16px;font-size:15px}
+.ks-q{margin:6px 0 6px;font-weight:700}
+.ks-o{margin:0;padding-left:22px;list-style:upper-alpha;color:var(--abu)}.ks-o li{margin:2px 0}
+.ks-o li.kunci{color:#1f6b3a;font-weight:800}
+.area{width:100%;font:600 16px var(--fb);color:var(--tinta);padding:10px;border:2px solid #c4cfdb;border-radius:10px;background:#fff;resize:vertical}
+.area.benar{border-color:#1f6b3a;background:#f1f8f3}
+.area:focus{outline:none;border-color:var(--papan)}
 .mapel:disabled{cursor:not-allowed;box-shadow:none;border:2px dashed #c4cfdb}
 .mapel:disabled .sampul{filter:grayscale(1);opacity:.45}
 .mapel:disabled h3,.mapel:disabled p{opacity:.6}
@@ -380,6 +389,7 @@ const jumlahSoal = m => Object.values(KOMPOSISI[m]||{}).reduce((a,b)=>a+(typeof 
 const SOAL_TETAP = {};
 function pilihSoal(m, bank){
   if(SOAL_TETAP[m]) return acak(SOAL_TETAP[m]);
+  if(bank.length <= jumlahSoal(m)) return acak(bank.map((_,i)=>i));   // bank = 40 soal tetap
   const pilih = [];
   for(const [bab, n] of Object.entries(KOMPOSISI[m]||{})){
     if(typeof n==="object"){
@@ -454,7 +464,7 @@ ipas: [
 {"t":"Letak Indonesia","q":"Bagian laut yang menjorok ke daratan disebut ....","o":["teluk","tanjung","selat","pulau"],"p":"Teluk = laut yang menjorok ke darat. Tanjung = daratan yang menjorok ke laut."},
 {"t":"Letak Indonesia","q":"Selat yang terletak di antara Pulau Sumatra dan Semenanjung Malaysia adalah ....","o":["Selat Malaka","Selat Sunda","Selat Karimata","Selat Makassar"],"p":"Selat Malaka memisahkan Pulau Sumatra dan Semenanjung Malaysia."},
 {"t":"Letak Indonesia","q":"Samudra yang terletak di sebelah utara Pulau Papua adalah ....","o":["Samudra Pasifik","Samudra Hindia","Samudra Atlantik","Samudra Arktik"],"p":"Bagian utara Pulau Papua berbatasan dengan Samudra Pasifik."},
-{"t":"Letak Indonesia","q":"Gunung tertinggi di Indonesia adalah Puncak Jaya yang terletak di Pulau ....","o":["Papua","Jawa","Sumatra","Sulawesi"],"p":"Puncak Jaya (Carstensz) di Pegunungan Jayawijaya, Papua, adalah puncak tertinggi di Indonesia."},
+{"t":"Letak Indonesia","q":"Gunung tertinggi di Indonesia adalah Puncak Jayawijaya yang terletak di Pulau ....","o":["Papua","Jawa","Sumatra","Sulawesi"],"p":"Puncak Jayawijaya (Puncak Jaya/Carstensz) di Pegunungan Jayawijaya, Papua, adalah puncak tertinggi di Indonesia."},
 {"t":"Letak Indonesia","q":"Negara yang berbatasan darat dengan Indonesia di Pulau Papua adalah ....","o":["Papua Nugini","Malaysia","Australia","Timor Leste"],"p":"Pulau Papua bagian timur adalah wilayah negara Papua Nugini."},
 {"t":"Letak Indonesia","q":"Karena wilayahnya membentang dari 95° BT sampai 141° BT, Indonesia dibagi menjadi ... zona waktu.","o":["tiga","dua","empat","satu"],"p":"Indonesia memiliki tiga zona waktu: WIB, WITA, dan WIT."},
 {"t":"Letak Indonesia","q":"Selisih waktu antara WIB dan WIT adalah ....","o":["2 jam","1 jam","3 jam","30 menit"],"p":"WIT lebih cepat 2 jam dari WIB."},
@@ -489,7 +499,17 @@ ipas: [
 ]
 };
 
-const DATA = {"5": BANK, "5A": BANK, "5B": BANK};   // "5" tetap ada untuk sesi lama
+const salinBank = b => JSON.parse(JSON.stringify(b));
+// Setiap rombel punya salinan bank sendiri, karena guru bisa mengubah soal untuk kelasnya.
+const DATA = {"5": BANK, "5A": salinBank(BANK), "5B": salinBank(BANK)};   // "5" tetap ada untuk sesi lama
+// Terapkan soal yang diubah guru (dari server, disimpan juga di HP agar sesi yang dilanjutkan tetap sama).
+function terapkanSoal(kelas, list, simpan){
+  if(!DATA[kelas] || !Array.isArray(list)) return;
+  const asli = BANK;
+  for(const m in DATA[kelas]) DATA[kelas][m] = DATA[kelas][m].map((q,i)=>asli[m] && asli[m][i] ? salinBank(asli[m][i]) : q);
+  list.forEach(s=>{ const b=DATA[kelas][s.mapel]; if(b && b[s.no]) b[s.no] = {t:b[s.no].t, q:s.q, o:[s.benar,s.salah1,s.salah2,s.salah3], p:s.p, diubah:true}; });
+  if(simpan) store.set("ulangan_soal_"+kelas, list);
+}
 
 const $ = s => document.querySelector(s);
 const app = $("#app");
@@ -509,6 +529,7 @@ let S = store.get("ulangan_sesi", null);
 // sesi lama dari bank soal sebelumnya tidak bisa dilanjutkan
 try{ if(S && S.soal.some(x=>!(DATA[S.kelas]||{})[S.mapel]||x.i>=DATA[S.kelas][S.mapel].length)){ S=null; store.del("ulangan_sesi"); } }catch(e){ S=null; }
 let profil = store.get("ulangan_profil", {});
+for(const k of new Set([profil.kelas, S && S.kelas])) if(k) terapkanSoal(k, store.get("ulangan_soal_"+k, []));
 let tick = null;
 function simpan(){ store.set("ulangan_sesi", S); }
 function papan(judul, sub){ document.body.classList.remove("lebar"); $("#judul").textContent = judul; $("#subjudul").textContent = sub || CONFIG.SEKOLAH; }
@@ -575,6 +596,7 @@ async function muatStatusMapel(){
   try{
     const r = await (await fetch(CONFIG.SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({aksi:"status",kelas:profil.kelas})})).json();
     statusMapel = r.ok ? (r.mapel||{}) : {}; if(!r.ok) statusGagal = true;
+    if(r.ok) terapkanSoal(profil.kelas, r.soal||[], true);
   }catch(e){ statusMapel = {}; statusGagal = true; }
   return statusMapel;
 }
@@ -972,16 +994,17 @@ function saringGuru(arr){ return (arr||[]).filter(r=>String(r.kode||"")===G.kode
 function layarGuru(tab){
   stopTimer(); if(tab) G.tab=tab; papan("Guru Kelas " + G.kelas, CONFIG.SEKOLAH);
   bawah(`<button class="btn btn-garis" onclick="keluarGuru()">Keluar</button><button class="btn btn-papan" onclick="muatGuru()">Muat ulang</button>`);
-  hentiGuru(); G.timer = setInterval(()=>{ if(!document.hidden && G.tab!=="atur" && G.tab!=="ulangan") muatGuru(true); }, 20000);
+  hentiGuru(); G.timer = setInterval(()=>{ if(!document.hidden && G.tab!=="atur" && G.tab!=="ulangan" && G.tab!=="soal") muatGuru(true); }, 20000);
   renderGuru();
 }
 function renderGuru(){
   if(!G.data) return;
-  const tabs = [["ulangan","Mata pelajaran"],["pantau","Pantauan"],["rank","Ranking"],["aktivitas","Keluar-masuk"],["rekap","Rekap nilai"],["atur","Pengaturan"]];
+  const tabs = [["ulangan","Mata pelajaran"],["soal","Soal"],["pantau","Pantauan"],["rank","Ranking"],["aktivitas","Keluar-masuk"],["rekap","Rekap nilai"],["atur","Pengaturan"]];
   const u = ulanganPilihan(), list = daftarUlangan();
   let h = `<div class="halo"><div class="inisial" style="background:var(--papan);color:var(--kapur)">👩‍🏫</div><div><h1>Ruang guru Kelas ${esc(G.kelas)}</h1><p id="guruStatus">Diperbarui ${jam(G.data.sekarang)}.</p></div></div>
   <div class="admin-tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${G.tab===k}" class="${G.tab===k?"on":""}" onclick="layarGuru('${k}')">${l}</button>`).join("")}</div>`;
   if(G.tab==="atur") h += guruAtur();
+  else if(G.tab==="soal") h += guruSoal();
   else if(G.tab==="ulangan") h += guruUlangan();
   else if(!u) h += `<div class="kosong"><b>Belum ada ulangan</b>Buka mata pelajaran dulu di tab "Mata pelajaran".</div>`;
   else {
@@ -1009,6 +1032,51 @@ function guruUlangan(){
       </div>${semua.length>1?`<p class="catatan" style="margin:8px 0 0">${semua.length-1} ulangan sebelumnya tersimpan; pilih di tab Ranking atau Rekap nilai.</p>`:""}</div>`;
   }
   return h + `<p class="status" id="uStatus" role="status"></p><p class="catatan"><b>Buka/Tutup</b> melanjutkan ulangan yang sama (nilainya satu ranking). <b>Mulai ulangan baru</b> membuat ulangan baru dengan ranking bersih; ulangan lama ditutup dan tetap tersimpan. Siswa yang sedang mengerjakan saat ditutup tetap bisa menyelesaikan.</p>`;
+}
+/* ---------- Soal: guru melihat & mengubah soal kelasnya ---------- */
+function guruSoal(){
+  terapkanSoal(G.kelas, G.data.soal||[]);
+  if(!G.mapelSoal || !MAPEL[G.mapelSoal]) G.mapelSoal = Object.keys(MAPEL)[0];
+  const m = G.mapelSoal, bank = (DATA[G.kelas]||{})[m] || [], L="ABCD";
+  let h = `<div class="saring"><select aria-label="Pilih mata pelajaran" onchange="G.mapelSoal=this.value;G.edit=null;renderGuru()">${Object.keys(MAPEL).map(k=>`<option value="${k}" ${k===m?"selected":""}>${MAPEL[k].nama}</option>`).join("")}</select></div>
+  <p class="catatan" style="margin:-4px 2px 12px">${bank.length} soal ${esc(MAPEL[m].nama)} untuk Kelas ${esc(G.kelas)}. Soal yang diubah langsung dipakai siswa yang memulai ulangan setelahnya. Urutan soal dan pilihan tetap diacak untuk setiap siswa. Pecahan ditulis seperti <b>3/4</b>.</p>
+  <p class="status" id="sStatus" role="status"></p>`;
+  bank.forEach((q,i)=>{
+    if(G.edit===i){
+      h += `<div class="buku edit-soal" id="soal${i}"><span class="no">${i+1}.</span><h2 style="font-size:19px">Ubah soal ${i+1}</h2>
+      <label class="lbl" for="eq">Pertanyaan</label><textarea class="area" id="eq" rows="3" maxlength="600">${esc(q.q)}</textarea>
+      <label class="lbl" for="e0">Jawaban benar</label><input class="area benar" id="e0" maxlength="200" value="${esc(q.o[0])}">
+      <label class="lbl" for="e1">Pilihan salah 1</label><input class="area" id="e1" maxlength="200" value="${esc(q.o[1])}">
+      <label class="lbl" for="e2">Pilihan salah 2</label><input class="area" id="e2" maxlength="200" value="${esc(q.o[2])}">
+      <label class="lbl" for="e3">Pilihan salah 3</label><input class="area" id="e3" maxlength="200" value="${esc(q.o[3])}">
+      <label class="lbl" for="ep">Pembahasan (boleh kosong)</label><textarea class="area" id="ep" rows="2" maxlength="600">${esc(q.p||"")}</textarea>
+      <p class="status" id="eStatus" role="status"></p>
+      <button class="btn btn-papan" id="btnSimpanSoal" onclick="simpanSoal(${i})">Simpan soal</button>
+      <button class="btn btn-garis" onclick="G.edit=null;renderGuru()">Batal</button>
+      ${q.diubah?`<button class="btn btn-teks" id="btnAsli" onclick="kembalikanSoal(${i},this)">Kembalikan ke soal asli</button>`:""}</div>`;
+    } else {
+      h += `<div class="kartu-soal" id="soal${i}"><div class="ks-atas"><b>${i+1}.</b>${q.diubah?`<span class="lencana l-kerja">Diubah</span>`:""}<button class="btn btn-garis ks-ubah" onclick="G.edit=${i};renderGuru();setTimeout(()=>{const e=$('#soal${i}');if(e)e.scrollIntoView({block:'start'})},30)">Ubah</button></div>
+      <p class="ks-q">${fmt(q.q)}</p><ol class="ks-o">${q.o.map((o,j)=>`<li class="${j===0?"kunci":""}">${fmt(o)}${j===0?" ✓":""}</li>`).join("")}</ol></div>`;
+    }
+  });
+  return h;
+}
+async function simpanSoal(i){
+  const v = id => ($("#"+id).value||"").trim().replace(/\s+/g," ");
+  const d = {q:v("eq"), benar:v("e0"), salah1:v("e1"), salah2:v("e2"), salah3:v("e3"), p:v("ep")}, st=$("#eStatus");
+  if(!d.q || !d.benar || !d.salah1 || !d.salah2 || !d.salah3){ st.className="status gagal"; st.textContent="Pertanyaan dan keempat pilihan jawaban wajib diisi."; return; }
+  if(new Set([d.benar,d.salah1,d.salah2,d.salah3].map(x=>x.toLowerCase())).size<4){ st.className="status gagal"; st.textContent="Keempat pilihan jawaban harus berbeda."; return; }
+  const b=$("#btnSimpanSoal"); b.disabled=true; b.textContent="Menyimpan…";
+  try{ const r=await adminKirim({sub:"simpanSoal", password:sandiGuru.get(), mapel:G.mapelSoal, no:i, ...d});
+    if(!r.ok){ b.disabled=false; b.textContent="Simpan soal"; st.className="status gagal"; st.textContent=r.error||"Gagal menyimpan."; return; }
+    G.edit=null; await muatGuru(true); const s=$("#sStatus"); if(s){ s.className="status ok"; s.textContent=`✓ Soal ${i+1} disimpan. Siswa Kelas ${G.kelas} mendapat soal yang baru.`; }
+    const e=$("#soal"+i); if(e) e.scrollIntoView({block:"center"});
+  }catch(e){ b.disabled=false; b.textContent="Simpan soal"; st.className="status gagal"; st.textContent="Tidak bisa terhubung. Periksa koneksi internet."; }
+}
+async function kembalikanSoal(i, b){
+  if(b.dataset.yakin!=="1"){ b.dataset.yakin="1"; b.textContent="Ketuk lagi untuk mengembalikan soal asli"; return; }
+  b.disabled=true;
+  try{ const r=await adminKirim({sub:"resetSoal", password:sandiGuru.get(), mapel:G.mapelSoal, no:i}); if(r.ok){ G.edit=null; await muatGuru(true); } else b.disabled=false; }catch(e){ b.disabled=false; }
 }
 async function ulanganBaru(m, b, langsung){
   // ketuk dua kali agar tidak terpencet tanpa sengaja

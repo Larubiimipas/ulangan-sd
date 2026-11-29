@@ -106,6 +106,10 @@ label.lbl{display:block;font-weight:800;margin:14px 0 6px}
 .mapel p{margin:2px 0 8px;color:var(--abu);font-size:14px}
 .chip{display:inline-block;font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;background:#eef3f7;color:var(--tinta);margin:0 4px 4px 0}
 .chip-buka{background:#dff0e5;color:#1f6b3a}
+.cari-soal{display:flex;align-items:center;gap:8px;background:#fff;border:2px solid #c4cfdb;border-radius:12px;padding:4px 12px;margin-bottom:8px}
+.cari-soal:focus-within{border-color:var(--papan)}
+.cari-soal input{flex:1;border:none;outline:none;font:600 16px var(--fb);color:var(--tinta);padding:8px 0;background:transparent;min-width:0}
+.kartu-soal[hidden],.edit-soal[hidden]{display:none!important}
 .kartu-soal{background:#fff;border-radius:var(--r);padding:12px 14px;margin-bottom:10px}
 .ks-atas{display:flex;align-items:center;gap:8px}.ks-atas b{font:800 18px var(--fd);color:var(--merah)}
 .ks-ubah{width:auto;margin:0 0 0 auto;padding:6px 16px;font-size:15px}
@@ -1013,6 +1017,7 @@ function renderGuru(){
     h += ({pantau:guruPantau, rank:guruRank, aktivitas:guruAktivitas, rekap:guruRekap})[G.tab](u);
   }
   app.innerHTML = h;
+  if(G.tab==="soal") saringSoal();
 }
 function guruUlangan(){
   // Satu kartu per mapel. Yang dikendalikan: ulangan terbaru mapel itu di kelas ini.
@@ -1038,12 +1043,14 @@ function guruSoal(){
   terapkanSoal(G.kelas, G.data.soal||[]);
   if(!G.mapelSoal || !MAPEL[G.mapelSoal]) G.mapelSoal = Object.keys(MAPEL)[0];
   const m = G.mapelSoal, bank = (DATA[G.kelas]||{})[m] || [], L="ABCD";
-  let h = `<div class="saring"><select aria-label="Pilih mata pelajaran" onchange="G.mapelSoal=this.value;G.edit=null;renderGuru()">${Object.keys(MAPEL).map(k=>`<option value="${k}" ${k===m?"selected":""}>${MAPEL[k].nama}</option>`).join("")}</select></div>
+  let h = `<div class="saring"><select aria-label="Pilih mata pelajaran" onchange="G.mapelSoal=this.value;G.edit=null;G.cari='';renderGuru()">${Object.keys(MAPEL).map(k=>`<option value="${k}" ${k===m?"selected":""}>${MAPEL[k].nama}</option>`).join("")}</select></div>
   <p class="catatan" style="margin:-4px 2px 12px">${bank.length} soal ${esc(MAPEL[m].nama)} untuk Kelas ${esc(G.kelas)}. Soal yang diubah langsung dipakai siswa yang memulai ulangan setelahnya. Urutan soal dan pilihan tetap diacak untuk setiap siswa. Pecahan ditulis seperti <b>3/4</b>.</p>
-  <p class="status" id="sStatus" role="status"></p>`;
+  <p class="status" id="sStatus" role="status"></p>
+  <div class="cari-soal"><span aria-hidden="true">🔍</span><input type="search" id="cariSoal" placeholder="Cari kata atau nomor soal…" aria-label="Cari soal" value="${esc(G.cari||"")}" oninput="G.cari=this.value;saringSoal()" autocomplete="off"></div>
+  <p class="catatan" id="hasilCari" style="margin:-2px 2px 10px"></p>`;
   bank.forEach((q,i)=>{
     if(G.edit===i){
-      h += `<div class="buku edit-soal" id="soal${i}"><span class="no">${i+1}.</span><h2 style="font-size:19px">Ubah soal ${i+1}</h2>
+      h += `<div class="buku edit-soal" id="soal${i}" data-cari="${esc(teksCari(q,i))}"><span class="no">${i+1}.</span><h2 style="font-size:19px">Ubah soal ${i+1}</h2>
       <label class="lbl" for="eq">Pertanyaan</label><textarea class="area" id="eq" rows="3" maxlength="600">${esc(q.q)}</textarea>
       <label class="lbl" for="e0">Jawaban benar</label><input class="area benar" id="e0" maxlength="200" value="${esc(q.o[0])}">
       <label class="lbl" for="e1">Pilihan salah 1</label><input class="area" id="e1" maxlength="200" value="${esc(q.o[1])}">
@@ -1055,11 +1062,23 @@ function guruSoal(){
       <button class="btn btn-garis" onclick="G.edit=null;renderGuru()">Batal</button>
       ${q.diubah?`<button class="btn btn-teks" id="btnAsli" onclick="kembalikanSoal(${i},this)">Kembalikan ke soal asli</button>`:""}</div>`;
     } else {
-      h += `<div class="kartu-soal" id="soal${i}"><div class="ks-atas"><b>${i+1}.</b>${q.diubah?`<span class="lencana l-kerja">Diubah</span>`:""}<button class="btn btn-garis ks-ubah" onclick="G.edit=${i};renderGuru();setTimeout(()=>{const e=$('#soal${i}');if(e)e.scrollIntoView({block:'start'})},30)">Ubah</button></div>
+      h += `<div class="kartu-soal" id="soal${i}" data-cari="${esc(teksCari(q,i))}"><div class="ks-atas"><b>${i+1}.</b>${q.diubah?`<span class="lencana l-kerja">Diubah</span>`:""}<button class="btn btn-garis ks-ubah" onclick="G.edit=${i};renderGuru();setTimeout(()=>{const e=$('#soal${i}');if(e)e.scrollIntoView({block:'start'})},30)">Ubah</button></div>
       <p class="ks-q">${fmt(q.q)}</p><ol class="ks-o">${q.o.map((o,j)=>`<li class="${j===0?"kunci":""}">${fmt(o)}${j===0?" ✓":""}</li>`).join("")}</ol></div>`;
     }
   });
   return h;
+}
+// Pencarian: cocok dengan nomor soal, atau semua kata ada di pertanyaan/pilihan/pembahasan.
+const teksCari = (q,i) => [i+1, q.q, ...q.o, q.p||"", q.t||""].join(" ").toLowerCase();
+function saringSoal(){
+  const k = (G.cari||"").trim().toLowerCase(), kata = k.split(/\s+/).filter(Boolean);
+  let n = 0; const semua = app.querySelectorAll("[data-cari]");
+  semua.forEach(el=>{
+    const no = el.id.replace("soal","")*1 + 1;
+    const cocok = !k || (/^\d+$/.test(k) ? String(no)===k : kata.every(w=>el.dataset.cari.includes(w)));
+    el.hidden = !cocok; if(cocok) n++;
+  });
+  const p = $("#hasilCari"); if(p) p.textContent = k ? (n ? `${n} soal cocok dengan "${G.cari.trim()}".` : `Tidak ada soal yang cocok dengan "${G.cari.trim()}".`) : "";
 }
 async function simpanSoal(i){
   const v = id => ($("#"+id).value||"").trim().replace(/\s+/g," ");

@@ -105,6 +105,10 @@ label.lbl{display:block;font-weight:800;margin:14px 0 6px}
 .mapel h3{font-size:22px;font-weight:800}
 .mapel p{margin:2px 0 8px;color:var(--abu);font-size:14px}
 .chip{display:inline-block;font-size:13px;font-weight:800;padding:3px 10px;border-radius:99px;background:#eef3f7;color:var(--tinta);margin:0 4px 4px 0}
+.chip-buka{background:#dff0e5;color:#1f6b3a}
+.mapel:disabled{cursor:not-allowed;box-shadow:none;border:2px dashed #c4cfdb}
+.mapel:disabled .sampul{filter:grayscale(1);opacity:.45}
+.mapel:disabled h3,.mapel:disabled p{opacity:.6}
 .chip.ok{background:#e3f3ea;color:var(--hijau)}
 .mapel:active{transform:scale(.99)}
 
@@ -545,19 +549,43 @@ function simpanNama(){
 function layarMenu(){
   stopTimer(); bawah(); papan("Kelas " + profil.kelas);
   const d = DATA[profil.kelas];
-  let h = `<button class="balik" onclick="layarKelas()" aria-label="Kembali ke pilihan kelas"><span aria-hidden="true">←</span> Pilihan kelas</button><div class="halo"><div class="inisial">${esc(inisial(profil.nama))}</div><div><h1>Halo, ${esc(namaDepan(profil.nama))}!</h1><p>Pilih mata pelajaran, lalu masukkan kode ulangan dari gurumu.</p></div></div>`;
+  let h = `<button class="balik" onclick="layarKelas()" aria-label="Kembali ke pilihan kelas"><span aria-hidden="true">←</span> Pilihan kelas</button><div class="halo"><div class="inisial">${esc(inisial(profil.nama))}</div><div><h1>Halo, ${esc(namaDepan(profil.nama))}!</h1><p>Pilih mata pelajaran yang sudah dibuka gurumu.</p></div></div>`;
+  const st = statusMapel;   // null = sedang diperiksa
   for(const m in MAPEL){
     if(!d[m]) continue;
     const topik = [...new Set(d[m].map(x=>x.t))];
-    h += `<button class="mapel" onclick="layarKode('${m}')"><span class="sampul" style="background:${MAPEL[m].warna}">${MAPEL[m].ikon}</span><span class="isi">
+    const u = st && st[m], buka = !!(u && u.aktif);
+    const chip = !st ? `<span class="chip">⏳ Memeriksa…</span>` : buka ? `<span class="chip chip-buka">✓ Dibuka guru</span>` : `<span class="chip">🔒 Belum dibuka guru</span>`;
+    h += `<button class="mapel" ${buka?"":"disabled"} onclick="pilihMapel('${m}')"><span class="sampul" style="background:${MAPEL[m].warna}">${MAPEL[m].ikon}</span><span class="isi">
       <h3>${MAPEL[m].nama}</h3><p>${topik.map(esc).join(", ")}</p>
-      <span class="chip">${jumlahSoal(m)} soal</span><span class="chip">🔑 Pakai kode dari guru</span></span></button>`;
+      <span class="chip">${jumlahSoal(m)} soal</span>${chip}</span></button>`;
   }
-  app.innerHTML = h + `<button class="btn btn-papan" onclick="layarRanking()">🏆 Lihat ranking kelas</button><button class="btn btn-teks" onclick="layarNama()">Bukan ${esc(namaDepan(profil.nama))}? Ganti nama</button><button class="btn btn-teks" onclick="layarKelas()">Kembali ke pilihan kelas</button><button class="link-guru" onclick="masukKelasGuru()">👩‍🏫 Masuk sebagai guru Kelas ${esc(profil.kelas)}</button>`;
+  if(st && statusGagal) h += `<p class="status gagal" role="alert">Tidak bisa memeriksa mata pelajaran. Periksa koneksi internet, lalu ketuk Perbarui.</p>`;
+  if(st && !statusGagal && !Object.values(st).some(u=>u&&u.aktif)) h += `<p class="catatan">Belum ada mata pelajaran yang dibuka. Tunggu gurumu membukanya, lalu ketuk <b>Perbarui</b>.</p>`;
+  app.innerHTML = h + `<button class="btn btn-garis" onclick="layarMenu()">🔄 Perbarui</button><button class="btn btn-papan" onclick="layarRanking()">🏆 Lihat ranking kelas</button><button class="btn btn-teks" onclick="layarNama()">Bukan ${esc(namaDepan(profil.nama))}? Ganti nama</button><button class="btn btn-teks" onclick="layarKelas()">Kembali ke pilihan kelas</button><button class="link-guru" onclick="masukKelasGuru()">👩‍🏫 Masuk sebagai guru Kelas ${esc(profil.kelas)}</button>`;
   atas();
+  if(!st) muatStatusMapel().then(()=>{ if(app.querySelector(".mapel")) layarMenu(); });
+  else statusMapel = null;   // kunjungan berikutnya memeriksa ulang
+}
+// Mapel dibuka/ditutup oleh guru kelas; siswa tidak perlu kode.
+let statusMapel = null, statusGagal = false;
+async function muatStatusMapel(){
+  statusGagal = false;
+  if(!CONFIG.SCRIPT_URL){ statusMapel = {}; for(const m in MAPEL) statusMapel[m]={kode:"LOKAL-"+m, nama:"Ulangan "+MAPEL[m].nama, kelas:profil.kelas, mapel:m, aktif:true}; return statusMapel; }
+  try{
+    const r = await (await fetch(CONFIG.SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({aksi:"status",kelas:profil.kelas})})).json();
+    statusMapel = r.ok ? (r.mapel||{}) : {}; if(!r.ok) statusGagal = true;
+  }catch(e){ statusMapel = {}; statusGagal = true; }
+  return statusMapel;
+}
+async function pilihMapel(m){
+  const b = app.querySelectorAll(".mapel"); b.forEach(x=>x.disabled=true);
+  const st = await muatStatusMapel(), u = st[m];
+  if(!u || !u.aktif){ statusMapel = st; return layarMenu(); }
+  ulanganDipilih = u; statusMapel = null; layarAturan(m);
 }
 
-/* ---------- Kode ulangan ---------- */
+/* ---------- Kode ulangan (cara lama, tidak dipakai lagi) ---------- */
 let ulanganDipilih = null;
 function layarKode(m, pesan, nilaiAwal){
   bawah(); papan(MAPEL[m].nama, profil.nama);
@@ -587,7 +615,7 @@ async function cekKode(m){
 
 /* ---------- Ujian ---------- */
 function layarAturan(m){
-  const u = ulanganDipilih; if(!u) return layarKode(m);
+  const u = ulanganDipilih; if(!u) return layarMenu();
   bawah(); papan(MAPEL[m].nama, profil.nama);
   const n = jumlahSoal(m);
   app.innerHTML = `<div class="buku aturan"><span class="topik">${esc(u.nama)}</span><h2>Aturan ulangan</h2>
@@ -949,55 +977,53 @@ function layarGuru(tab){
 }
 function renderGuru(){
   if(!G.data) return;
-  const tabs = [["ulangan","Ulangan & kode"],["pantau","Pantauan"],["rank","Ranking"],["aktivitas","Keluar-masuk"],["rekap","Rekap nilai"],["atur","Pengaturan"]];
+  const tabs = [["ulangan","Mata pelajaran"],["pantau","Pantauan"],["rank","Ranking"],["aktivitas","Keluar-masuk"],["rekap","Rekap nilai"],["atur","Pengaturan"]];
   const u = ulanganPilihan(), list = daftarUlangan();
   let h = `<div class="halo"><div class="inisial" style="background:var(--papan);color:var(--kapur)">👩‍🏫</div><div><h1>Ruang guru Kelas ${esc(G.kelas)}</h1><p id="guruStatus">Diperbarui ${jam(G.data.sekarang)}.</p></div></div>
   <div class="admin-tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${G.tab===k}" class="${G.tab===k?"on":""}" onclick="layarGuru('${k}')">${l}</button>`).join("")}</div>`;
   if(G.tab==="atur") h += guruAtur();
   else if(G.tab==="ulangan") h += guruUlangan();
-  else if(!u) h += `<div class="kosong"><b>Belum ada ulangan</b>Buat ulangan dulu di tab "Ulangan &amp; kode".</div>`;
+  else if(!u) h += `<div class="kosong"><b>Belum ada ulangan</b>Buka mata pelajaran dulu di tab "Mata pelajaran".</div>`;
   else {
-    h += `<div class="saring"><select aria-label="Pilih ulangan" onchange="G.kode=this.value;renderGuru()">${list.map(x=>`<option value="${esc(x.kode)}" ${x.kode===G.kode?"selected":""}>${esc(x.nama)} (${esc(x.kode)})</option>`).join("")}</select></div>
+    h += `<div class="saring"><select aria-label="Pilih ulangan" onchange="G.kode=this.value;renderGuru()">${list.map(x=>`<option value="${esc(x.kode)}" ${x.kode===G.kode?"selected":""}>${esc(x.nama)}${aktifU(x)?" (dibuka)":""}</option>`).join("")}</select></div>
     <p class="catatan" style="margin:-4px 2px 12px">Kelas ${esc(u.kelas)}, ${esc(namaMapel(u.mapel))}, ${aktifU(u)?"dibuka":"ditutup"}. Diperbarui otomatis setiap 20 detik.</p>`;
     h += ({pantau:guruPantau, rank:guruRank, aktivitas:guruAktivitas, rekap:guruRekap})[G.tab](u);
   }
   app.innerHTML = h;
 }
 function guruUlangan(){
+  // Satu kartu per mapel. Yang dikendalikan: ulangan terbaru mapel itu di kelas ini.
   const list = daftarUlangan();
-  const opsiMapel = Object.keys(MAPEL).map(m=>`<option value="${m}">${MAPEL[m].nama}</option>`).join("");
-  let h = `<div class="buku"><h2>Buat ulangan baru</h2>
-  <p class="ket">Untuk siswa Kelas ${esc(G.kelas)}. Setiap ulangan mendapat kode sendiri. Bagikan kodenya ke siswa kelas ini.</p>
-  <label class="lbl" for="uMapel">Mata pelajaran</label><select class="pilih" id="uMapel">${opsiMapel}</select>
-  <p class="status" id="uStatus" role="status"></p>
-  <button class="btn btn-papan" id="btnBuatU" onclick="buatUlangan()">Buat ulangan &amp; kode</button></div>`;
-  if(!list.length) return h + `<div class="kosong"><b>Belum ada ulangan</b>Ulangan yang dibuat akan muncul di sini beserta kodenya.</div>`;
-  h += `<h2 style="font-size:22px;margin:18px 2px 10px">Daftar ulangan</h2>`;
-  list.forEach(x=>{
-    const n = (G.data.nilai||[]).filter(r=>String(r.kode)===x.kode).length, on = aktifU(x);
-    const pesanWA = encodeURIComponent(`Kode ulangan ${x.nama} (Kelas ${x.kelas}, ${namaMapel(x.mapel)}): ${x.kode}\nBuka ${location.origin+location.pathname} lalu pilih ${namaMapel(x.mapel)} dan masukkan kode tersebut.`);
-    h += `<div class="kartu-ulangan ${on?"":"tutup"}"><div class="ku-atas"><div><b>${esc(x.nama)}</b><span>Kelas ${esc(x.kelas)}, ${esc(namaMapel(x.mapel))}, ${n} nilai masuk</span></div>
+  let h = `<p class="catatan" style="margin:0 2px 12px">Buka mata pelajaran yang mau diujikan. Siswa Kelas ${esc(G.kelas)} langsung bisa mulai tanpa kode. Tutup lagi setelah ulangan selesai.</p>`;
+  for(const m in MAPEL){
+    const semua = list.filter(x=>x.mapel===m), x = semua[0], on = !!(x && aktifU(x));
+    const n = x ? (G.data.nilai||[]).filter(r=>String(r.kode)===x.kode).length : 0;
+    h += `<div class="kartu-ulangan ${on?"":"tutup"}"><div class="ku-atas"><div><b>${MAPEL[m].ikon} ${esc(MAPEL[m].nama)}</b>
+      <span>${x ? `${esc(x.nama)}, ${n} nilai masuk` : "Belum pernah dibuka"}</span></div>
       <span class="lencana ${on?"l-selesai":"l-diam"}">${on?"Dibuka":"Ditutup"}</span></div>
-      <div class="kode-besar" aria-label="Kode ${esc(x.kode)}">${esc(x.kode)}</div>
-      <div class="ku-aksi"><button class="btn btn-garis" onclick="salinKode('${esc(x.kode)}',this)">Salin kode</button>
-      <a class="btn btn-garis" href="https://wa.me/?text=${pesanWA}" target="_blank" rel="noopener">Kirim lewat WhatsApp</a>
-      <button class="btn btn-garis" onclick="G.kode='${esc(x.kode)}';layarGuru('pantau')">Pantau siswa</button>
-      <button class="btn ${on?"btn-garis":"btn-papan"}" onclick="aturUlangan('${esc(x.kode)}',${!on})">${on?"Tutup ulangan":"Buka lagi"}</button></div></div>`;
-  });
-  return h + `<p class="catatan">Ulangan yang ditutup tidak bisa dimulai lagi oleh siswa. Siswa yang sedang mengerjakan tetap bisa menyelesaikan.</p>`;
+      <div class="ku-aksi">${
+        !x ? `<button class="btn btn-papan" style="grid-column:1/-1" onclick="ulanganBaru('${m}',this,true)">Buka ulangan</button>`
+        : `<button class="btn ${on?"btn-garis":"btn-papan"}" onclick="aturUlangan('${esc(x.kode)}',${!on},this)">${on?"Tutup ulangan":"Buka ulangan"}</button>
+           <button class="btn btn-garis" onclick="ulanganBaru('${m}',this)">Mulai ulangan baru</button>
+           <button class="btn btn-garis" style="grid-column:1/-1" onclick="G.kode='${esc(x.kode)}';layarGuru('pantau')">Pantau siswa</button>`}
+      </div>${semua.length>1?`<p class="catatan" style="margin:8px 0 0">${semua.length-1} ulangan sebelumnya tersimpan; pilih di tab Ranking atau Rekap nilai.</p>`:""}</div>`;
+  }
+  return h + `<p class="status" id="uStatus" role="status"></p><p class="catatan"><b>Buka/Tutup</b> melanjutkan ulangan yang sama (nilainya satu ranking). <b>Mulai ulangan baru</b> membuat ulangan baru dengan ranking bersih; ulangan lama ditutup dan tetap tersimpan. Siswa yang sedang mengerjakan saat ditutup tetap bisa menyelesaikan.</p>`;
 }
-async function buatUlangan(){
-  const kelas=G.kelas, mapel=$("#uMapel").value, st=$("#uStatus");
-  // nama dibuat otomatis: "Matematika Kelas 5 · 26 Nov 2026"
-  const nama=`${(MAPEL[mapel]||{}).nama||mapel} Kelas ${kelas} · ${new Date().toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}`;
-  const b=$("#btnBuatU"); b.disabled=true; b.textContent="Membuat…";
-  try{ const r=await adminKirim({sub:"buatUlangan", password:sandiGuru.get(), nama, kelas, mapel, tanpaWaktu:true});
-    if(!r.ok){ b.disabled=false; b.textContent="Buat ulangan & kode"; st.className="status gagal"; st.textContent=r.error||"Gagal membuat ulangan."; return; }
-    G.kode=r.kode; await muatGuru(true); const s=$("#uStatus"); if(s){ s.className="status ok"; s.textContent=`✓ Ulangan dibuat. Kodenya ${r.kode}.`; }
-  }catch(e){ b.disabled=false; b.textContent="Buat ulangan & kode"; st.className="status gagal"; st.textContent="Tidak bisa terhubung. Periksa koneksi internet."; }
+async function ulanganBaru(m, b, langsung){
+  // ketuk dua kali agar tidak terpencet tanpa sengaja
+  if(!langsung && b.dataset.yakin!=="1"){ b.dataset.yakin="1"; b.textContent="Ketuk lagi untuk mulai baru"; b.className="btn btn-utama"; setTimeout(()=>{ if(b.isConnected){ b.dataset.yakin=""; b.textContent="Mulai ulangan baru"; b.className="btn btn-garis"; } },4000); return; }
+  const kelas=G.kelas, st=$("#uStatus");
+  const w=new Date(), nama=`${namaMapel(m)} Kelas ${kelas} · ${w.toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"})}, ${w.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})}`;
+  b.disabled=true; b.textContent="Membuka…";
+  try{ const r=await adminKirim({sub:"buatUlangan", password:sandiGuru.get(), nama, kelas, mapel:m, tanpaWaktu:true});
+    if(!r.ok){ st.className="status gagal"; st.textContent=r.error||"Gagal membuka ulangan."; b.disabled=false; b.textContent="Coba lagi"; return; }
+    G.kode=r.kode; await muatGuru(true); const s=$("#uStatus"); if(s){ s.className="status ok"; s.textContent=`✓ ${namaMapel(m)} dibuka untuk Kelas ${kelas}.`; }
+  }catch(e){ st.className="status gagal"; st.textContent="Tidak bisa terhubung. Periksa koneksi internet."; b.disabled=false; b.textContent="Coba lagi"; }
 }
-async function aturUlangan(kode, aktif){
-  try{ const r=await adminKirim({sub:"aturUlangan", password:sandiGuru.get(), kode, aktif}); if(!r.ok) return; muatGuru(true); }catch(e){}
+async function aturUlangan(kode, aktif, b){
+  if(b){ b.disabled=true; b.textContent=aktif?"Membuka…":"Menutup…"; }
+  try{ const r=await adminKirim({sub:"aturUlangan", password:sandiGuru.get(), kode, aktif}); if(!r.ok && b){ b.disabled=false; b.textContent="Coba lagi"; return; } await muatGuru(true); }catch(e){ if(b){ b.disabled=false; b.textContent="Coba lagi"; } }
 }
 function salinKode(kode, btn){
   const ok=()=>{ btn.textContent="✓ Tersalin"; setTimeout(()=>btn.textContent="Salin kode",1800); };

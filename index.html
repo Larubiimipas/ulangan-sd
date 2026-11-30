@@ -346,7 +346,8 @@ const CONFIG = {
   // URL Web App Google Apps Script (lihat Code.gs). Kosongkan untuk menyimpan nilai di perangkat ini saja.
   SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx4xGOCbL81H2TW0qQyOt4V-tCNgj7PbFjciquZ7MAstdjQfrDWGk5HAnJtzFJZSJvs/exec",
   TAMPILKAN_PEMBAHASAN: true, // setelah selesai, siswa bisa melihat kunci & pembahasan
-  MAKS_KELUAR: 3,             // keluar sebanyak ini → jawaban dikumpulkan otomatis
+  MAKS_KELUAR: 0,             // 0 = tanpa nyawa/batas; keluar tetap dicatat & terlihat oleh guru
+  SOAL_URUT: true,            // true = urutan soal & pilihan sama untuk semua siswa (sesuai lembar cetak)
   SHEET_URL: "https://docs.google.com/spreadsheets/d/16aKAgU24CTsNJUC4khLV9oitSvTRJqUffOGcbB7sDfc/edit" // hanya bisa dibuka pemilik
 };
 // Daftar kelas/rombel di halaman awal. Kelas 5 dibagi 5A dan 5B: masing-masing punya
@@ -393,7 +394,7 @@ const jumlahSoal = m => Object.values(KOMPOSISI[m]||{}).reduce((a,b)=>a+(typeof 
 const SOAL_TETAP = {};
 function pilihSoal(m, bank){
   if(SOAL_TETAP[m]) return acak(SOAL_TETAP[m]);
-  if(bank.length <= jumlahSoal(m)) return acak(bank.map((_,i)=>i));   // bank = 40 soal tetap
+  if(bank.length <= jumlahSoal(m)) return CONFIG.SOAL_URUT ? bank.map((_,i)=>i) : acak(bank.map((_,i)=>i));   // bank = 40 soal tetap
   const pilih = [];
   for(const [bab, n] of Object.entries(KOMPOSISI[m]||{})){
     if(typeof n==="object"){
@@ -649,8 +650,8 @@ function layarAturan(m){
   <ol class="daftar-aturan">
     <li><b>${n} soal pilihan ganda.</b> Kerjakan dengan teliti, lalu kumpulkan kalau sudah selesai.</li>
     <li><b>Jangan keluar dari halaman ulangan.</b> Jangan pindah ke aplikasi lain, membuka tab lain, menekan tombol Home, atau mengunci HP.</li>
-    <li><b>Gurumu bisa melihat setiap kali kamu keluar.</b> Setiap keluar, satu hati ❤️ hilang.</li>
-    <li><b>Kalau keluar ${CONFIG.MAKS_KELUAR} kali, jawabanmu langsung dikumpulkan</b>, walaupun belum selesai.</li>
+    <li><b>Gurumu bisa melihat setiap kali kamu keluar</b> dari halaman ulangan.</li>${CONFIG.MAKS_KELUAR>0?`
+    <li><b>Kalau keluar ${CONFIG.MAKS_KELUAR} kali, jawabanmu langsung dikumpulkan</b>, walaupun belum selesai.</li>`:""}
     <li>Periksa lagi semua jawaban lewat <b>lembar jawaban</b> sebelum mengumpulkan.</li>
   </ol>
   <label class="setuju"><input type="checkbox" id="setuju" onchange="$('#btnMulai').disabled=!this.checked"> Saya mengerti dan tidak akan keluar dari halaman ulangan</label>
@@ -658,9 +659,13 @@ function layarAturan(m){
   <button class="btn btn-teks" onclick="layarMenu()">Kembali</button></div>`;
   atas();
 }
+// Urutan pilihan tetap per soal, sama dengan lembar soal cetak (kunci jawaban Word).
+const URUTAN_OPSI = (()=>{ let seed=11; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+  const o={}; for(const m of ["mtk","ipas"]){ o[m]=[]; for(let i=0;i<40;i++){ const p=[0,1,2,3]; for(let a=3;a>0;a--){ const j=Math.floor(rnd()*(a+1)); [p[a],p[j]]=[p[j],p[a]]; } o[m].push(p); } } return o; })();
+const urutanOpsi = (m,i) => CONFIG.SOAL_URUT && URUTAN_OPSI[m] && URUTAN_OPSI[m][i] ? URUTAN_OPSI[m][i].slice() : acak([0,1,2,3]);
 function mulai(m){
   const bank = DATA[profil.kelas][m], u = ulanganDipilih;
-  S = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,7), kode:u.kode, namaUlangan:u.nama, kelas:profil.kelas, nama:profil.nama, mapel:m, soal:pilihSoal(m, bank).map(i=>({i, o:acak([0,1,2,3])})), jwb:Array(jumlahSoal(m)).fill(null), cur:0, mulai:Date.now(), selesai:null, keluar:0, detak:Date.now()};
+  S = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,7), kode:u.kode, namaUlangan:u.nama, kelas:profil.kelas, nama:profil.nama, mapel:m, soal:pilihSoal(m, bank).map(i=>({i, o:urutanOpsi(m,i)})), jwb:Array(jumlahSoal(m)).fill(null), cur:0, mulai:Date.now(), selesai:null, keluar:0, detak:Date.now()};
   const akhir = store.get("ulangan_terakhir",{}); akhir[m]={kode:u.kode, nama:u.nama}; store.set("ulangan_terakhir",akhir);
   simpan(); lapor("mulai"); layarSoal();
   try{ const el=document.documentElement; (el.requestFullscreen||el.webkitRequestFullscreen||(()=>{})).call(el); }catch(e){}
@@ -681,7 +686,7 @@ function lapor(jenis, extra){
 function siswaKeluar(){
   if(!S||S.selesai||S.keluarSejak) return;
   S.keluar=(S.keluar||0)+1; S.keluarSejak=Date.now(); simpan();
-  if(S.keluar>=CONFIG.MAKS_KELUAR){
+  if(CONFIG.MAKS_KELUAR>0 && S.keluar>=CONFIG.MAKS_KELUAR){
     S.alasan=`Keluar ${S.keluar} kali`;
     lapor("keluar",{keterangan:`Keluar ke-${S.keluar}, jawaban dikumpulkan otomatis`});
     selesai();
@@ -702,7 +707,7 @@ window.addEventListener("popstate",()=>{
   pasangPenahanKembali();
   teguran("Tombol kembali tidak bisa dipakai selama ulangan. Kalau sudah selesai, tekan Kumpulkan jawaban.");
 });
-document.addEventListener("mouseleave",e=>{ if(ujianAktif() && e.clientY<=0) teguran("Jangan pindah tab atau menutup halaman, ya! Kalau keluar, gurumu akan tahu dan satu hati hilang."); });
+document.addEventListener("mouseleave",e=>{ if(ujianAktif() && e.clientY<=0) teguran("Jangan pindah tab atau menutup halaman, ya! Kalau keluar, gurumu akan tahu."); });
 let tegurTimer=null;
 function teguran(pesan){
   let el=$("#teguran"); if(!el){ el=document.createElement("div"); el.id="teguran"; el.className="teguran"; el.setAttribute("role","alert"); document.body.appendChild(el); }
@@ -713,8 +718,10 @@ document.addEventListener("visibilitychange",()=>{ document.hidden ? siswaKeluar
 window.addEventListener("pagehide",()=>{ siswaKeluar(); });
 function tampilPeringatan(){
   const sisa = CONFIG.MAKS_KELUAR - S.keluar;
-  $("#nyawa").innerHTML = Array.from({length:CONFIG.MAKS_KELUAR},(_,i)=>`<span class="${i<S.keluar?"hilang":""}">❤️</span>`).join("");
-  $("#pTxt").textContent = sisa<=1
+  $("#nyawa").innerHTML = CONFIG.MAKS_KELUAR>0 ? Array.from({length:CONFIG.MAKS_KELUAR},(_,i)=>`<span class="${i<S.keluar?"hilang":""}">❤️</span>`).join("") : "";
+  $("#pTxt").textContent = CONFIG.MAKS_KELUAR<=0
+    ? `Gurumu bisa melihat setiap kali kamu keluar. Kamu sudah keluar ${S.keluar} kali. Tetap di halaman ini sampai selesai, ya.`
+    : sisa<=1
     ? "Ini kesempatan terakhir. Kalau keluar sekali lagi, jawabanmu langsung dikumpulkan dan guru akan melihatnya."
     : `Gurumu bisa melihat kalau kamu keluar. Kalau keluar ${sisa} kali lagi, jawabanmu akan dikumpulkan otomatis.`;
   $("#peringatan").classList.add("buka");
@@ -727,7 +734,7 @@ function layarSoal(){
   const terjawab = S.jwb.filter(j=>j!==null).length;
   papan(MAPEL[S.mapel].nama, S.nama);
   document.body.classList.add("lebar");
-  const hati = Array.from({length:CONFIG.MAKS_KELUAR},(_,i)=>i<(S.keluar||0)?"🤍":"❤️").join("");
+  const hati = CONFIG.MAKS_KELUAR>0 ? Array.from({length:CONFIG.MAKS_KELUAR},(_,i)=>i<(S.keluar||0)?"🤍":"❤️").join("") : "👀";
   let h = `<div class="penjaga"><span class="hati" aria-hidden="true">${hati}</span><span>Tetap di halaman ini sampai selesai, ya.${S.keluar?` Kamu sudah keluar ${S.keluar} kali.`:""}</span></div>
   <div class="ujian"><div class="kiri">
   <div class="kemajuan"><span>Soal ${S.cur+1}/${n}</span><span class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${terjawab}" aria-label="Soal terjawab"><i style="width:${terjawab/n*100}%"></i></span><span>${terjawab} terjawab</span></div>
@@ -1044,7 +1051,7 @@ function guruSoal(){
   if(!G.mapelSoal || !MAPEL[G.mapelSoal]) G.mapelSoal = Object.keys(MAPEL)[0];
   const m = G.mapelSoal, bank = (DATA[G.kelas]||{})[m] || [], L="ABCD";
   let h = `<div class="saring"><select aria-label="Pilih mata pelajaran" onchange="G.mapelSoal=this.value;G.edit=null;G.cari='';renderGuru()">${Object.keys(MAPEL).map(k=>`<option value="${k}" ${k===m?"selected":""}>${MAPEL[k].nama}</option>`).join("")}</select></div>
-  <p class="catatan" style="margin:-4px 2px 12px">${bank.length} soal ${esc(MAPEL[m].nama)} untuk Kelas ${esc(G.kelas)}. Soal yang diubah langsung dipakai siswa yang memulai ulangan setelahnya. Urutan soal dan pilihan tetap diacak untuk setiap siswa. Pecahan ditulis seperti <b>3/4</b>.</p>
+  <p class="catatan" style="margin:-4px 2px 12px">${bank.length} soal ${esc(MAPEL[m].nama)} untuk Kelas ${esc(G.kelas)}. Soal yang diubah langsung dipakai siswa yang memulai ulangan setelahnya. ${CONFIG.SOAL_URUT?"Siswa mendapat soal dengan nomor dan urutan pilihan yang sama seperti daftar ini.":"Urutan soal dan pilihan diacak untuk setiap siswa."} Pecahan ditulis seperti <b>3/4</b>.</p>
   <p class="status" id="sStatus" role="status"></p>
   <div class="cari-soal"><span aria-hidden="true">🔍</span><input type="search" id="cariSoal" placeholder="Cari kata atau nomor soal…" aria-label="Cari soal" value="${esc(G.cari||"")}" oninput="G.cari=this.value;saringSoal()" autocomplete="off"></div>
   <p class="catatan" id="hasilCari" style="margin:-2px 2px 10px"></p>`;
@@ -1063,7 +1070,7 @@ function guruSoal(){
       ${q.diubah?`<button class="btn btn-teks" id="btnAsli" onclick="kembalikanSoal(${i},this)">Kembalikan ke soal asli</button>`:""}</div>`;
     } else {
       h += `<div class="kartu-soal" id="soal${i}" data-cari="${esc(teksCari(q,i))}"><div class="ks-atas"><b>${i+1}.</b>${q.diubah?`<span class="lencana l-kerja">Diubah</span>`:""}<button class="btn btn-garis ks-ubah" onclick="G.edit=${i};renderGuru();setTimeout(()=>{const e=$('#soal${i}');if(e)e.scrollIntoView({block:'start'})},30)">Ubah</button></div>
-      <p class="ks-q">${fmt(q.q)}</p><ol class="ks-o">${q.o.map((o,j)=>`<li class="${j===0?"kunci":""}">${fmt(o)}${j===0?" ✓":""}</li>`).join("")}</ol></div>`;
+      <p class="ks-q">${fmt(q.q)}</p><ol class="ks-o">${(CONFIG.SOAL_URUT?urutanOpsi(m,i):[0,1,2,3]).map(j=>`<li class="${j===0?"kunci":""}">${fmt(q.o[j])}${j===0?" ✓":""}</li>`).join("")}</ol></div>`;
     }
   });
   return h;
